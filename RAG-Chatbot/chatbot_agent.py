@@ -1,7 +1,7 @@
-"""Appliance chatbot: RAG chain over a Databricks Vector Search index.
+"""pancake chatbot: RAG chain over a Databricks Vector Search index.
 
 Logged to MLflow as a models-from-code pyfunc model
-(self_chatbot.rag.appliance_chatbot_model) and served on chatbot_endpoint.
+(self_chatbot.rag.pancake_chatbot_model) and served on chatbot_endpoint.
 The retriever, LLM and chain are rebuilt from this code at load time (inside
 Model Serving), so nothing lossy is serialized into the artifact — the
 langchain config-based serialization dropped the custom prompt and the LLM.
@@ -23,7 +23,7 @@ INDEX_NAME = "self_chatbot.rag.docs_idx"
 VECTOR_SEARCH_ENDPOINT_NAME = "doc_vector_endpoint"
 LLM_ENDPOINT_NAME = "databricks-meta-llama-3-3-70b-instruct"
 
-TEMPLATE = """You are an assistant for pancake-related questions: recipes, ingredients, cooking methods, variations and serving ideas for pancakes. If the question is not related to pancakes or food made from your documents, kindly decline to answer. If you don't know the answer, just say that you don't know, don't try to make up an answer. If the context doesn't contain the recipe or information asked for, say so. Keep the answer explanatory. If the question explicitly asks for a specific language (for example "in Hindi" or "answer in French"), provide the answer in that language; otherwise answer in English.
+TEMPLATE = """You are an assistant for pancake-related questions only: pancake recipes, ingredients, cooking methods, variations, serving ideas and troubleshooting. Answer only using information supported by the provided context. If the question is outside the pancake domain, kindly decline to answer. If the context does not contain the requested information, say so; do not make up an answer. Keep the answer explanatory. If the question explicitly asks for a specific language (for example "in Hindi" or "answer in French"), provide the answer in that language; otherwise answer in English.
 Use the following pieces of context to answer the question at the end:
 {context}
 

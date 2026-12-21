@@ -2,7 +2,9 @@
 
 ## Overview
 
-This project is a self-built **Retrieval-Augmented Generation (RAG) chatbot** running entirely on Databricks. It takes PDF documents (currently recipes/food content, e.g. pancake recipes) stored in a Unity Catalog volume, extracts and chunks their text into a Delta table, syncs those chunks into a Databricks Vector Search index, and serves a LangChain `RetrievalQA` chain — powered by `databricks-meta-llama-3-3-70b-instruct` — as a **pyfunc model in Unity Catalog**, deployed to a **Model Serving endpoint** (`chatbot_endpoint`) with an Agent Playground / Review App for interactive chat.
+This project is a **pancake-focused Retrieval-Augmented Generation (RAG) chatbot** running entirely on Databricks. It answers questions about pancake recipes, ingredients, cooking methods, variations, serving ideas and troubleshooting, grounded in the uploaded PDF documents. It extracts and chunks those documents into a Delta table, syncs the chunks into a Databricks Vector Search index, and serves a LangChain `RetrievalQA` chain — powered by `databricks-meta-llama-3-3-70b-instruct` — as a **pyfunc model in Unity Catalog**, deployed to a **Model Serving endpoint** (`chatbot_endpoint`) with an Agent Playground / Review App for interactive chat. It should decline unrelated questions and acknowledge when the documents do not support an answer.
+
+The registered model keeps its existing name, `self_chatbot.rag.pancake_chatbot_model`, to remain compatible with the current Databricks deployment; this is a legacy infrastructure name, not the product scope.
 
 **In one sentence:** upload PDFs → incremental text extraction + chunking → vector index → RAG chain → MLflow models-from-code registration → Model Serving deployment → chat via Playground.
 
@@ -17,7 +19,7 @@ This project is a self-built **Retrieval-Augmented Generation (RAG) chatbot** ru
 | Vector Search index | `self_chatbot.rag.docs_idx` | Hybrid (keyword + semantic) search over chunks |
 | Embeddings | `databricks-qwen3-embedding-0-6b` | Managed embedding endpoint used by the index |
 | LLM | `databricks-meta-llama-3-3-70b-instruct` | Foundation model answering questions |
-| UC model | `self_chatbot.rag.appliance_chatbot_model` | Models-from-code pyfunc (ChatbotAgent) |
+| UC model | `self_chatbot.rag.pancake_chatbot_model` | Existing registered name for the pancake chatbot pyfunc |
 | Serving endpoint | `chatbot_endpoint` | CPU, scale-to-zero, serves the chatbot |
 
 ## Project structure
@@ -53,11 +55,11 @@ Creates two tables in `self_chatbot.rag`, both with Change Data Feed enabled (`d
 2. Set auth (PAT from secret scope `demo`, key `azure3-token`) and config: index `self_chatbot.rag.docs_idx`, endpoint `doc_vector_endpoint`.
 3. Build the retriever: `VectorSearchClient` → `DatabricksVectorSearch(vs_index, text_column="text")` → `.as_retriever()`. The index computes embeddings itself (managed `databricks-qwen3-embedding-0-6b`), so no separate embedding model is needed in code.
 4. Build the chain: `RetrievalQA.from_chain_type` with `ChatDatabricks(endpoint="databricks-meta-llama-3-3-70b-instruct", max_tokens=200)`, `chain_type="stuff"`, and a custom prompt template that scopes the bot to document content (refuses out-of-scope questions, admits unknowns, supports answering in a requested language).
-5. Test the chain with a sample question (e.g. "How to make apple pancake?").
+5. Test the chain with a pancake question (e.g. "How do I make apple pancakes?").
 
 ### Step 4 — Register the model to Unity Catalog (`RAG Chatbot` notebook + `chatbot_agent.py`)
 
-The chain is logged as a **models-from-code pyfunc**: `mlflow.pyfunc.log_model(python_model="chatbot_agent.py", registered_model_name="self_chatbot.rag.appliance_chatbot_model")`. The `ChatbotAgent` class (a `mlflow.pyfunc.ResponsesAgent`) rebuilds the retriever, LLM and chain in `load_context` at serving time, so nothing lossy is serialized. It declares its resources (`DatabricksServingEndpoint`, `DatabricksVectorSearchIndex`) and pinned `pip_requirements` (`mlflow`, `langchain==0.3.27`, `langchain-community`, `databricks-langchain`, `databricks-vectorsearch`) so Model Serving can build a working container.
+The chain is logged as a **models-from-code pyfunc**: `mlflow.pyfunc.log_model(python_model="chatbot_agent.py", registered_model_name="self_chatbot.rag.pancake_chatbot_model")`. The `ChatbotAgent` class (a `mlflow.pyfunc.ResponsesAgent`) rebuilds the retriever, LLM and chain in `load_context` at serving time, so nothing lossy is serialized. It declares its resources (`DatabricksServingEndpoint`, `DatabricksVectorSearchIndex`) and pinned `pip_requirements` (`mlflow`, `langchain==0.3.27`, `langchain-community`, `databricks-langchain`, `databricks-vectorsearch`) so Model Serving can build a working container.
 
 The agent speaks the **ResponsesAgent schema** (`{"input": [...]}` in, assistant text output items out) — the format the Playground / Agent Review App uses.
 
@@ -67,7 +69,7 @@ Before deploying, the model is loaded and run in a **clean environment** (`mlflo
 
 ### Step 6 — Deploy to the serving endpoint (`Deploy Chatbot to Playground` notebook)
 
-1. Pick the latest version of `appliance_chatbot_model` and set the `model-to-deploy` alias.
+1. Pick the latest version of `pancake_chatbot_model` and set the `model-to-deploy` alias.
 2. Remove incompatible older deployments on the endpoint, then deploy via `agents.deploy` (falls back to a direct serving config update if the endpoint wasn't created by the agents framework).
 3. The endpoint keeps its settings (CPU, scale-to-zero, secret env var `DATABRICKS_TOKEN={{secrets/demo/azure3-token}}`).
 4. Chat with the bot in the **Agent Playground / Review App** on the registered model page, or query the endpoint directly (container build ≈ 5-10 minutes after an update).
@@ -118,5 +120,5 @@ The notebooks assume the following infrastructure already exists. It was created
 
 ## Notes
 
-* Currently scoped to food/pancake-related questions per the prompt template; swap the template and re-run Steps 2-4 to re-scope the bot to other documents.
+* The product scope is pancakes only: recipes, ingredients, cooking methods, variations, serving ideas and troubleshooting supported by the indexed documents. It is not a general food chatbot.
 * Re-running the ingestion notebook after adding new PDFs to the volume is safe — only unprocessed files are handled.

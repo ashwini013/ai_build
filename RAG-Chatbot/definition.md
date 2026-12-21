@@ -26,7 +26,7 @@ Every term below is written the way you'd answer it in an interview: **a crisp o
 
 **Elaborate:** In RAG, the classic template shape is: *persona + rules + retrieved context + question*. The rules in the prompt are your main guardrail against out-of-scope answers and hallucination.
 
-**In this project:** a `PromptTemplate` with `{context}` and `{question}` variables. The rules scope the bot to document content (pancake/food topics), tell it to refuse unrelated questions, to admit "I don't know", and to answer in a requested language. Same chain, same model — a different template changes the bot's behavior entirely.
+**In this project:** a `PromptTemplate` with `{context}` and `{question}` variables. The rules scope the bot to pancake topics supported by the documents, tell it to refuse unrelated questions, to admit when the context lacks an answer, and to answer in a requested language. Same chain, same model — a different template changes the bot's behavior entirely.
 
 ### Embeddings
 
@@ -88,7 +88,7 @@ Every term below is written the way you'd answer it in an interview: **a crisp o
 
 **Elaborate:** Objects nest: **catalog** → **schema** → tables/volumes/registered models. A **volume** is Unity Catalog-governed storage for *files* (PDFs, CSVs) in cloud storage — the governed replacement for ad-hoc DBFS paths.
 
-**In this project:** everything lives in `self_chatbot` (catalog) → `rag` (schema): the `pdf_vol` volume (PDFs), `docs_text` + `docs_track` tables, `docs_idx` index, and the registered model `appliance_chatbot_model`.
+**In this project:** everything lives in `self_chatbot` (catalog) → `rag` (schema): the `pdf_vol` volume (pancake-related PDFs), `docs_text` + `docs_track` tables, `docs_idx` index, and the registered model `pancake_chatbot_model` (a legacy infrastructure name for the pancake chatbot).
 
 ### Delta Lake / Delta table
 
@@ -155,7 +155,7 @@ Every term below is written the way you'd answer it in an interview: **a crisp o
 **In this project (three concrete roles):**
 
 * **Tracking** — the chain is logged in a run under experiment "RAG Chatbot"
-* **Registry** — `mlflow.set_registry_uri("databricks-uc")` + `registered_model_name` registers the model in **Unity Catalog** (`self_chatbot.rag.appliance_chatbot_model`) with versioning and aliases — this is what Model Serving deploys
+* **Registry** — `mlflow.set_registry_uri("databricks-uc")` + `registered_model_name` registers the model in **Unity Catalog** (`self_chatbot.rag.pancake_chatbot_model`) with versioning and aliases — this is what Model Serving deploys
 * **pyfunc** — the packaging flavor that wraps any Python model behind one uniform `predict` interface, so serving never needs to know it's a LangChain chain inside
 
 ### Models-from-code
@@ -231,7 +231,7 @@ Every term below is written the way you'd answer it in an interview: **a crisp o
   * *Older Databricks foundation models (DBRX)* — an earlier MoE generation; Llama 3.3 70B superseded it on quality-per-dollar.
   * *Self-hosting open weights on GPU serving* — full control, but you'd own GPU cost, autoscaling and uptime for zero benefit over the managed endpoint at this scale.
 
-### The served model: `self_chatbot.rag.appliance_chatbot_model` (MLflow pyfunc)
+### The served model: `self_chatbot.rag.pancake_chatbot_model` (MLflow pyfunc; legacy resource name)
 
 * **What:** not an LLM — the *packaged chatbot*: `ChatbotAgent` (ResponsesAgent) wrapping the retriever + prompt + Llama 3.3 70B chain.
 * **Why pyfunc models-from-code:** one uniform `predict` contract Model Serving can deploy regardless of what's inside; and the whole chain is rebuilt from `chatbot_agent.py` at load time — the fix for the lossy langchain serialization (see *Models-from-code* above).
@@ -244,7 +244,7 @@ Every term below is written the way you'd answer it in an interview: **a crisp o
 | `databricks-meta-llama-3-3-70b-instruct` | Generates answers | Managed foundation model (pay-per-token) |
 | `doc_vector_endpoint` | Hosts the vector index | Vector Search endpoint (server) |
 | `self_chatbot.rag.docs_idx` | Hybrid vector search over chunks | Delta Sync index |
-| `self_chatbot.rag.appliance_chatbot_model` | The packaged chatbot agent | MLflow pyfunc registered in UC |
+| `self_chatbot.rag.pancake_chatbot_model` | The packaged chatbot agent | MLflow pyfunc registered in UC |
 | `chatbot_endpoint` | Serves the agent | Model Serving endpoint (CPU, scale-to-zero) |
 
 ## 5. Interview one-paragraph answers (memorize these)
