@@ -1,0 +1,85 @@
+import os
+from databricks_langchain import ChatDatabricks
+from dotenv import load_dotenv
+
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_chroma import Chroma
+from langchain_groq import ChatGroq
+from langchain.chains import RetrievalQA
+
+#load environment variables from .env file
+load_dotenv()
+
+working_dir = os.path.dirname(os.path.abspath(__file__))
+
+#load the embeddings model
+embeddings = HuggingFaceEmbeddings()
+
+#load the databricks model
+
+# llm= ChatGroq(
+#     model="llama-3.3-70b-versatile",  # use it when using groq api key
+#     temperature=0.0,
+
+# )
+
+llm = ChatDatabricks(
+    model="databricks-meta-llama-3-3-70b-instruct",
+    max_tokens=500,
+) 
+
+def process_document_to_chroma_db(file_name):
+    # Load PDF text without the optional Unstructured inference stack.
+    loader = PyPDFLoader(f"{working_dir}/{file_name}")
+    documents = loader.load()
+    # Split the text into chunks for embedding
+    text_splitter = RecursiveCharacterTextSplitter(chunk_size=2000, chunk_overlap=200)
+    texts = text_splitter.split_documents(documents)
+    # Store the document chunks in a Chroma vector database
+    vecordb = Chroma.from_documents(
+        documents=texts, 
+        embedding=embeddings,
+        persist_directory=f"{working_dir}/doc_vectorstore"
+        )
+    return 0
+
+def answer_question(user_question, chat_history=None):
+    # Load the persistent Chroma vector database
+    vectordb = Chroma(
+        persist_directory=f"{working_dir}/doc_vectorstore", 
+        embedding_function=embeddings
+        )
+    # Create a retriever for document search
+    retriever = vectordb.as_retriever()
+
+    # Create a RetrievalQA chain to answer questions based on the retrieved documents
+    qa_chain = RetrievalQA.from_chain_type(
+        llm=llm,
+        chain_type="stuff",
+        retriever=retriever,
+        # return_source_documents=True
+    )
+    history_text = ""
+    if chat_history:
+        history_lines = [
+            f"{message['role'].capitalize()}: {message['content']}"
+            for message in chat_history[-6:]
+        ]
+        history_text = "\n".join(history_lines)
+
+    query = user_question
+    if history_text:
+        query = (
+            "Previous conversation:\n"
+            f"{history_text}\n\n"
+            "Answer the latest follow-up question using the document "
+            "and the previous conversation when useful:\n"
+            f"{user_question}"
+        )
+
+    response = qa_chain.invoke({"query": query})
+    answer = response["result"]
+
+    return answer

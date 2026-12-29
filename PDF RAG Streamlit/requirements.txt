@@ -1,0 +1,11 @@
+python-dotenv
+streamlit
+sentence-transformers
+langchain-community
+langchain
+langchain-huggingface
+langchain-text-splitters
+databricks-langchain
+pypdf
+langchain-chroma
+langchain-groq
