@@ -1,18 +1,44 @@
 import os
+import shutil
+
 from databricks_langchain import ChatDatabricks
 from dotenv import load_dotenv
 
-from langchain_community.document_loaders import PyPDFLoader
+from langchain_unstructured import UnstructuredLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
-from langchain_groq import ChatGroq
-from langchain.chains import RetrievalQA
+try:
+    from langchain_classic.chains import RetrievalQA
+except ImportError:
+    from langchain.chains import RetrievalQA
+
+import pytesseract
+import unstructured_pytesseract.pytesseract as unstructured_pytesseract
 
 #load environment variables from .env file
 load_dotenv()
 
 working_dir = os.path.dirname(os.path.abspath(__file__))
+
+tesseract_cmd = os.getenv("TESSERACT_CMD")
+if not tesseract_cmd:
+    tesseract_cmd = shutil.which("tesseract")
+if not tesseract_cmd and os.name == "nt":
+    for program_files in (
+        os.getenv("ProgramFiles"),
+        os.getenv("ProgramFiles(x86)"),
+        os.getenv("LOCALAPPDATA"),
+    ):
+        if program_files:
+            candidate = os.path.join(program_files, "Tesseract-OCR", "tesseract.exe")
+            if os.path.isfile(candidate):
+                tesseract_cmd = candidate
+                break
+
+if tesseract_cmd:
+    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+    unstructured_pytesseract.tesseract_cmd = tesseract_cmd
 
 #load the embeddings model
 embeddings = HuggingFaceEmbeddings()
@@ -31,8 +57,8 @@ llm = ChatDatabricks(
 ) 
 
 def process_document_to_chroma_db(file_name):
-    # Load PDF text without the optional Unstructured inference stack.
-    loader = PyPDFLoader(f"{working_dir}/{file_name}")
+    # Use Unstructured for text, scanned pages and OCR-enabled PDF processing.
+    loader = UnstructuredLoader(f"{working_dir}/{file_name}")
     documents = loader.load()
     # Split the text into chunks for embedding
     text_splitter = RecursiveCharacterTextSplitter(chunk_size=2000, chunk_overlap=200)
@@ -40,7 +66,7 @@ def process_document_to_chroma_db(file_name):
     # Store the document chunks in a Chroma vector database
     vecordb = Chroma.from_documents(
         documents=texts, 
-        embedding=embeddings,
+        embedding=embedding,
         persist_directory=f"{working_dir}/doc_vectorstore"
         )
     return 0
@@ -49,7 +75,7 @@ def answer_question(user_question, chat_history=None):
     # Load the persistent Chroma vector database
     vectordb = Chroma(
         persist_directory=f"{working_dir}/doc_vectorstore", 
-        embedding_function=embeddings
+        embedding_function=embedding
         )
     # Create a retriever for document search
     retriever = vectordb.as_retriever()

@@ -6,6 +6,12 @@ langchain
 langchain-huggingface
 langchain-text-splitters
 databricks-langchain
-pypdf
+unstructured
+unstructured[pdf]
+langchain-unstructured
+unstructured-inference
 langchain-chroma
 langchain-groq
+pytesseract
+pdf2image
+pillow

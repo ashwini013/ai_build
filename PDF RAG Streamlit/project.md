@@ -142,19 +142,76 @@ The returned `result` field is displayed in the assistant chat message.
 
 ### 1. Install dependencies
 
-Run this from the repository root:
+Create and activate a project virtual environment first. This avoids Windows
+package permissions and keeps dependencies isolated:
 
 ```powershell
-python -m pip install -r "PDF RAG Streamlit/requirements.txt"
+cd "C:\Git Repo\ai_build\PDF RAG Streamlit"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-### 2. Configure Databricks access
+Install the spaCy language model used by Unstructured:
+
+```powershell
+python -m spacy download en_core_web_sm
+```
+
+### 2. Install OCR system dependencies
+
+OCR support requires Tesseract and Poppler. Install both with Winget:
+
+```powershell
+winget install -e --id UB-Mannheim.TesseractOCR
+winget install -e --id oschwartz10612.Poppler
+```
+
+Close and reopen PowerShell or VS Code after installation so updated `PATH` values are loaded.
+
+Verify both tools:
+
+```powershell
+tesseract --version
+pdftoppm -h
+```
+
+If Tesseract was installed but `tesseract --version` is still not recognized, add its installation directory to the user `PATH`:
+
+```powershell
+$tesseractDir = "C:\Program Files\Tesseract-OCR"
+$userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+if (($userPath -split ";") -notcontains $tesseractDir) {
+    [Environment]::SetEnvironmentVariable(
+        "PATH",
+        (($userPath.TrimEnd(";") + ";" + $tesseractDir).Trim(";")),
+        "User"
+    )
+}
+```
+
+Then close and reopen PowerShell or VS Code.
+
+Alternatively, set the exact executable path in the project's `.env` file:
+
+```env
+TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
+```
+
+If `pdftoppm` is not found, locate Poppler's `Library\bin` directory and add it to the user `PATH`. Winget packages are commonly under:
+
+```text
+$env:LOCALAPPDATA\Microsoft\WinGet\Packages\oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe
+```
+
+### 3. Configure Databricks access
 
 Set the Databricks credentials expected by `databricks-langchain` in the environment or `.env` file, such as workspace host and token settings.
 
 Do not commit real credentials.
 
-### 3. Run the app
+### 4. Run the app
 
 ```powershell
 python -m streamlit run "PDF RAG Streamlit/app.py"
