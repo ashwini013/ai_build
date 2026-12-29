@@ -14,7 +14,7 @@ The application also maintains chat history in Streamlit session state, allowing
 | --- | --- | --- |
 | Frontend | `app.py` | Streamlit page, PDF upload, chat interface and session history |
 | RAG logic | `rag_utility.py` | PDF loading, chunking, embeddings, Chroma storage and answer generation |
-| PDF loader | `PyPDFLoader` | Extracts text from normal text-based PDF files |
+| PDF loader | `UnstructuredLoader` | Extracts text from text-based, scanned and image-heavy PDFs |
 | Text splitter | `RecursiveCharacterTextSplitter` | Splits documents into retrievable chunks |
 | Embeddings | `HuggingFaceEmbeddings` | Converts document chunks and questions into vectors |
 | Vector store | Chroma | Stores vectors locally under `doc_vectorstore` |
@@ -40,14 +40,25 @@ The PDF is processed again only when the filename changes. When a new document i
 
 ### Step 2 - Load PDF text
 
-`rag_utility.py` uses:
+`rag_utility.py` uses LangChain's `UnstructuredLoader`:
 
 ```python
-loader = PyPDFLoader(f"{working_dir}/{file_name}")
+loader = UnstructuredLoader(f"{working_dir}/{file_name}")
 documents = loader.load()
 ```
 
-This approach is intended for PDFs that contain selectable text. It does not provide OCR or layout-aware extraction for scanned or image-only PDFs.
+Tesseract and Poppler provide OCR and PDF rendering support for scanned or image-only pages.
+
+### Filter document metadata
+
+Unstructured may attach nested PDF metadata, including coordinate dictionaries:
+
+```python
+texts = filter_complex_metadata(texts)
+```
+
+This keeps Chroma-compatible metadata values and prevents nested dictionaries from
+causing `upsert` validation errors.
 
 ### Step 3 - Split text into chunks
 
@@ -142,21 +153,20 @@ The returned `result` field is displayed in the assistant chat message.
 
 ### 1. Install dependencies
 
-Create and activate a project virtual environment first. This avoids Windows
-package permissions and keeps dependencies isolated:
+Create a project virtual environment first. This avoids Windows package
+permissions and keeps dependencies isolated:
 
 ```powershell
 cd "C:\Git Repo\ai_build\PDF RAG Streamlit"
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 Install the spaCy language model used by Unstructured:
 
 ```powershell
-python -m spacy download en_core_web_sm
+.\.venv\Scripts\python.exe -m spacy download en_core_web_sm
 ```
 
 ### 2. Install OCR system dependencies
@@ -213,11 +223,15 @@ Do not commit real credentials.
 
 ### 4. Run the app
 
+Run directly through the project virtual environment. This avoids PowerShell
+activation-script execution-policy restrictions:
+
 ```powershell
-python -m streamlit run "PDF RAG Streamlit/app.py"
+cd "C:\Git Repo\ai_build\PDF RAG Streamlit"
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Upload a text-based PDF and then ask a question.
+Upload a PDF and then ask a question. The app supports text-based and OCR-extracted PDF content.
 
 ## Current dependencies
 
@@ -231,14 +245,21 @@ The project uses:
 * `langchain-huggingface`
 * `langchain-text-splitters`
 * `langchain-chroma`
-* `langchain-groq`
 * `databricks-langchain`
-* `pypdf`
+* `langchain-unstructured`
+* `unstructured`
+* `unstructured[pdf]`
+* `unstructured-inference`
+* `spacy`
+* `pytesseract`
+* `pdf2image`
+* `pillow`
 
 ## Known limitations
 
-* `PyPDFLoader` works best with PDFs containing real selectable text.
-* It does not OCR scanned or image-only PDFs.
+* Scanned and image-heavy PDFs require Tesseract and Poppler to be available on the system.
+* OCR accuracy depends on PDF image quality and the selected Tesseract language data.
+* Complex nested Unstructured metadata is filtered before Chroma upsert.
 * Chat history is passed as text context; it is not a separate LangChain memory object.
 * Only the latest six chat messages are included in follow-up context.
 * Hugging Face may show an unauthenticated download warning when embeddings are downloaded; a `HF_TOKEN` can reduce download limits and authentication warnings.

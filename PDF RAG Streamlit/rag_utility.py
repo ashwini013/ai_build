@@ -8,6 +8,7 @@ from langchain_unstructured import UnstructuredLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_chroma import Chroma
+from langchain_community.vectorstores.utils import filter_complex_metadata
 try:
     from langchain_classic.chains import RetrievalQA
 except ImportError:
@@ -21,24 +22,24 @@ load_dotenv()
 
 working_dir = os.path.dirname(os.path.abspath(__file__))
 
-tesseract_cmd = os.getenv("TESSERACT_CMD")
-if not tesseract_cmd:
-    tesseract_cmd = shutil.which("tesseract")
-if not tesseract_cmd and os.name == "nt":
-    for program_files in (
-        os.getenv("ProgramFiles"),
-        os.getenv("ProgramFiles(x86)"),
-        os.getenv("LOCALAPPDATA"),
-    ):
-        if program_files:
-            candidate = os.path.join(program_files, "Tesseract-OCR", "tesseract.exe")
-            if os.path.isfile(candidate):
-                tesseract_cmd = candidate
-                break
+# tesseract_cmd = os.getenv("TESSERACT_CMD")
+# if not tesseract_cmd:
+#     tesseract_cmd = shutil.which("tesseract")
+# if not tesseract_cmd and os.name == "nt":
+#     for program_files in (
+#         os.getenv("ProgramFiles"),
+#         os.getenv("ProgramFiles(x86)"),
+#         os.getenv("LOCALAPPDATA"),
+#     ):
+#         if program_files:
+#             candidate = os.path.join(program_files, "Tesseract-OCR", "tesseract.exe")
+#             if os.path.isfile(candidate):
+#                 tesseract_cmd = candidate
+#                 break
 
-if tesseract_cmd:
-    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
-    unstructured_pytesseract.tesseract_cmd = tesseract_cmd
+# if tesseract_cmd:
+#     pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+#     unstructured_pytesseract.tesseract_cmd = tesseract_cmd
 
 #load the embeddings model
 embeddings = HuggingFaceEmbeddings()
@@ -63,10 +64,11 @@ def process_document_to_chroma_db(file_name):
     # Split the text into chunks for embedding
     text_splitter = RecursiveCharacterTextSplitter(chunk_size=2000, chunk_overlap=200)
     texts = text_splitter.split_documents(documents)
+    texts = filter_complex_metadata(texts)
     # Store the document chunks in a Chroma vector database
     vecordb = Chroma.from_documents(
         documents=texts, 
-        embedding=embedding,
+        embedding=embeddings,
         persist_directory=f"{working_dir}/doc_vectorstore"
         )
     return 0
@@ -75,7 +77,7 @@ def answer_question(user_question, chat_history=None):
     # Load the persistent Chroma vector database
     vectordb = Chroma(
         persist_directory=f"{working_dir}/doc_vectorstore", 
-        embedding_function=embedding
+        embedding_function=embeddings
         )
     # Create a retriever for document search
     retriever = vectordb.as_retriever()
