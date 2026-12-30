@@ -233,6 +233,29 @@ cd "C:\Git Repo\ai_build\PDF RAG Streamlit"
 
 Upload a PDF and then ask a question. The app supports text-based and OCR-extracted PDF content.
 
+When a PDF is processed, the app uses local Hugging Face vision models:
+
+* `HuggingFaceTB/SmolVLM-Instruct` for detailed image captions and scene descriptions.
+* `IDEA-Research/grounding-dino-base` to verify nouns extracted from SmolVLM's description.
+* `Salesforce/blip-image-captioning-base` as a general scene-caption fallback.
+* `Salesforce/blip-vqa-base` for predefined visual questions about animals,
+  objects and the scene.
+
+SmolVLM describes the scene. SpaCy extracts candidate object and animal nouns
+from that description, and Grounding DINO verifies those nouns against the page
+image before labels are indexed. BLIP remains available as a fallback for scene
+and visual Q&A. No vision model is guaranteed
+to be perfectly accurate; uncertain labels should be checked against the source PDF.
+
+The vision model downloads on first use and can be replaced by setting:
+
+```env
+VISION_MODEL_NAME=Salesforce/blip-image-captioning-base
+VQA_MODEL_NAME=Salesforce/blip-vqa-base
+VLM_MODEL_NAME=HuggingFaceTB/SmolVLM-Instruct
+GROUNDING_DINO_MODEL_NAME=IDEA-Research/grounding-dino-base
+```
+
 ## Current dependencies
 
 The project uses:
