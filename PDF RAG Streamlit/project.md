@@ -40,14 +40,15 @@ The PDF is processed again only when the filename changes. When a new document i
 
 ### Step 2 - Load PDF text
 
-`rag_utility.py` uses LangChain's `UnstructuredLoader`:
+`rag_utility.py` first uses PyMuPDF for fast embedded-text extraction:
 
 ```python
-loader = UnstructuredLoader(f"{working_dir}/{file_name}")
-documents = loader.load()
+page_text = page.get_text("text").strip()
 ```
 
-Tesseract and Poppler provide OCR and PDF rendering support for scanned or image-only pages.
+If the PDF yields less than 40 extracted characters, it falls back to
+LangChain's `UnstructuredLoader` for OCR/text extraction. Tesseract and Poppler
+provide OCR and PDF rendering support for scanned or image-only pages.
 
 ### Filter document metadata
 
@@ -237,24 +238,36 @@ When a PDF is processed, the app uses local Hugging Face vision models:
 
 * `HuggingFaceTB/SmolVLM-Instruct` for detailed image captions and scene descriptions.
 * `IDEA-Research/grounding-dino-base` to verify nouns extracted from SmolVLM's description.
-* `Salesforce/blip-image-captioning-base` as a general scene-caption fallback.
-* `Salesforce/blip-vqa-base` for predefined visual questions about animals,
-  objects and the scene.
 
 SmolVLM describes the scene. SpaCy extracts candidate object and animal nouns
 from that description, and Grounding DINO verifies those nouns against the page
-image before labels are indexed. BLIP remains available as a fallback for scene
-and visual Q&A. No vision model is guaranteed
+image before labels are indexed. Vision models are initialized only when a PDF
+is uploaded with vision enabled. No vision model is guaranteed
 to be perfectly accurate; uncertain labels should be checked against the source PDF.
 
 The vision model downloads on first use and can be replaced by setting:
 
 ```env
-VISION_MODEL_NAME=Salesforce/blip-image-captioning-base
-VQA_MODEL_NAME=Salesforce/blip-vqa-base
 VLM_MODEL_NAME=HuggingFaceTB/SmolVLM-Instruct
 GROUNDING_DINO_MODEL_NAME=IDEA-Research/grounding-dino-base
+ENABLE_VISION=true
+VISION_DPI=100
+MAX_VISION_PAGES=0
 ```
+
+Set `ENABLE_VISION=false` for faster text/OCR-only uploads. `MAX_VISION_PAGES`
+limits the number of pages analyzed visually; `0` analyzes every page.
+The upload screen also provides an **Enable image/visual analysis** checkbox.
+It is disabled by default so normal PDFs process without loading Idefics3 or
+Grounding DINO.
+
+Vision frameworks are imported and loaded only after a PDF upload enables vision
+processing. Hugging Face embeddings are initialized lazily on the first indexing
+or retrieval operation and reused by the process. This avoids loading the
+embedding and large vision models while the Streamlit page is starting.
+
+The uploaded filename is tracked in session state, so an unchanged PDF is not
+processed again during Streamlit reruns.
 
 ## Current dependencies
 
@@ -277,6 +290,7 @@ The project uses:
 * `pytesseract`
 * `pdf2image`
 * `pillow`
+* `PyMuPDF`
 
 ## Known limitations
 

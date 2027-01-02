@@ -3,6 +3,7 @@ import shutil
 import warnings
 import re
 from types import SimpleNamespace
+from functools import lru_cache
 import spacy
 
 from databricks_langchain import ChatDatabricks
@@ -21,46 +22,34 @@ except ImportError:
 
 import pytesseract
 import unstructured_pytesseract.pytesseract as unstructured_pytesseract
-from pdf2image import convert_from_path
-from transformers import (
-    BlipForConditionalGeneration,
-    BlipForQuestionAnswering,
-    BlipProcessor,
-    AutoProcessor,
-    GroundingDinoModel,
-    GroundingDinoProcessor,
-    Idefics3ForConditionalGeneration,
-)
-import torch
 
 #load environment variables from .env file
 load_dotenv()
 
 working_dir = os.path.dirname(os.path.abspath(__file__))
 
-tesseract_cmd = os.getenv("TESSERACT_CMD")
-if not tesseract_cmd:
-    tesseract_cmd = shutil.which("tesseract")
-if not tesseract_cmd and os.name == "nt":
-    for program_files in (
-        os.getenv("ProgramFiles"),
-        os.getenv("ProgramFiles(x86)"),
-        os.getenv("LOCALAPPDATA"),
-    ):
-        if program_files:
-            candidate = os.path.join(program_files, "Tesseract-OCR", "tesseract.exe")
-            if os.path.isfile(candidate):
-                tesseract_cmd = candidate
-                break
+# tesseract_cmd = os.getenv("TESSERACT_CMD")
+# if not tesseract_cmd:
+#     tesseract_cmd = shutil.which("tesseract")
+# if not tesseract_cmd and os.name == "nt":
+#     for program_files in (
+#         os.getenv("ProgramFiles"),
+#         os.getenv("ProgramFiles(x86)"),
+#         os.getenv("LOCALAPPDATA"),
+#     ):
+#         if program_files:
+#             candidate = os.path.join(program_files, "Tesseract-OCR", "tesseract.exe")
+#             if os.path.isfile(candidate):
+#                 tesseract_cmd = candidate
+#                 break
 
-if tesseract_cmd:
-    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
-    unstructured_pytesseract.tesseract_cmd = tesseract_cmd
+# if tesseract_cmd:
+#     pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+#     unstructured_pytesseract.tesseract_cmd = tesseract_cmd
 
-#load the embeddings model
-embeddings = HuggingFaceEmbeddings()
-
-#load the databricks model
+@lru_cache(maxsize=1)
+def get_embeddings():
+    return HuggingFaceEmbeddings()
 
 # llm= ChatGroq(
 #     model="llama-3.3-70b-versatile",  # use it when using groq api key
@@ -73,22 +62,11 @@ llm = ChatDatabricks(
     max_tokens=500,
 ) 
 
-vision_model_name = os.getenv(
-    "VISION_MODEL_NAME",
-    "Salesforce/blip-image-captioning-base",
-)
-vision_processor = None
-vision_model = None
 grounding_processor = None
 grounding_model = None
-vqa_processor = None
-vqa_model = None
 vlm_processor = None
 vlm_model = None
-vqa_model_name = os.getenv(
-    "VQA_MODEL_NAME",
-    "Salesforce/blip-vqa-base",
-)
+torch_module = None
 vlm_model_name = os.getenv(
     "VLM_MODEL_NAME",
     "HuggingFaceTB/SmolVLM-Instruct",
@@ -128,28 +106,25 @@ def extract_candidate_labels(caption):
 
 
 def load_vision_model():
-    global vision_processor, vision_model
-    global vqa_processor, vqa_model
     global vlm_processor, vlm_model
     global grounding_processor, grounding_model
+    global torch_module
 
-    if vision_model is None:
-        vision_processor = BlipProcessor.from_pretrained(vision_model_name)
-        vision_model = BlipForConditionalGeneration.from_pretrained(vision_model_name)
-        vision_model.to("cuda" if torch.cuda.is_available() else "cpu")
-        vision_model.eval()
-
-        vqa_processor = BlipProcessor.from_pretrained(vqa_model_name)
-        vqa_model = BlipForQuestionAnswering.from_pretrained(vqa_model_name)
-        vqa_model.to("cuda" if torch.cuda.is_available() else "cpu")
-        vqa_model.eval()
+    if vlm_model is None:
+        import torch as torch_module
+        from transformers import (
+            AutoProcessor,
+            GroundingDinoModel,
+            GroundingDinoProcessor,
+            Idefics3ForConditionalGeneration,
+        )
 
         vlm_processor = AutoProcessor.from_pretrained(vlm_model_name)
         vlm_model = Idefics3ForConditionalGeneration.from_pretrained(
             vlm_model_name,
-            dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
+            dtype=torch_module.float16 if torch_module.cuda.is_available() else torch_module.float32,
         )
-        vlm_model.to("cuda" if torch.cuda.is_available() else "cpu")
+        vlm_model.to("cuda" if torch_module.cuda.is_available() else "cpu")
         vlm_model.eval()
 
         grounding_processor = GroundingDinoProcessor.from_pretrained(
@@ -158,7 +133,7 @@ def load_vision_model():
         grounding_model = GroundingDinoModel.from_pretrained(
             grounding_model_name
         )
-        grounding_model.to("cuda" if torch.cuda.is_available() else "cpu")
+        grounding_model.to("cuda" if torch_module.cuda.is_available() else "cpu")
         grounding_model.eval()
 
 
@@ -181,7 +156,7 @@ def run_smolvlm(image, question):
         images=[image],
         return_tensors="pt",
     ).to(vlm_model.device)
-    with torch.inference_mode():
+    with torch_module.inference_mode():
         generated_ids = vlm_model.generate(
             **inputs,
             max_new_tokens=200,
@@ -208,7 +183,7 @@ def verify_labels_with_grounding_dino(image, candidate_labels):
         return_tensors="pt",
     ).to(grounding_model.device)
 
-    with torch.inference_mode():
+    with torch_module.inference_mode():
         outputs = grounding_model(**inputs)
 
     logits = getattr(outputs, "encoder_logits", None)
@@ -243,22 +218,16 @@ def verify_labels_with_grounding_dino(image, candidate_labels):
 
 def describe_pdf_images(file_path):
     load_vision_model()
-    page_images = convert_from_path(file_path, dpi=150)
+    from pdf2image import convert_from_path
+    vision_dpi = int(os.getenv("VISION_DPI", "100"))
+    max_vision_pages = int(os.getenv("MAX_VISION_PAGES", "0"))
+    page_images = convert_from_path(file_path, dpi=vision_dpi)
+    if max_vision_pages > 0:
+        page_images = page_images[:max_vision_pages]
     descriptions = []
 
-    with torch.inference_mode():
+    with torch_module.inference_mode():
         for page_number, image in enumerate(page_images, start=1):
-            inputs = vision_processor(images=image, return_tensors="pt")
-            inputs = {
-                name: value.to(vision_model.device)
-                for name, value in inputs.items()
-            }
-            output_ids = vision_model.generate(**inputs, max_new_tokens=100)
-            caption = vision_processor.decode(
-                output_ids[0],
-                skip_special_tokens=True,
-            ).strip()
-
             detailed_caption = ""
             try:
                 detailed_caption = run_smolvlm(
@@ -291,36 +260,7 @@ def describe_pdf_images(file_path):
                 candidate_labels,
             )
 
-            visual_answers = []
-            visual_questions = (
-                "What animals are visible?",
-                "What objects are visible?",
-                "What scene is shown?",
-            )
-            for question in visual_questions:
-                vqa_inputs = vqa_processor(
-                    images=image,
-                    text=question,
-                    return_tensors="pt",
-                )
-                vqa_inputs = {
-                    name: value.to(vqa_model.device)
-                    for name, value in vqa_inputs.items()
-                }
-                vqa_output_ids = vqa_model.generate(
-                    **vqa_inputs,
-                    max_new_tokens=40,
-                )
-                answer = vqa_processor.decode(
-                    vqa_output_ids[0],
-                    skip_special_tokens=True,
-                ).strip()
-                if answer:
-                    visual_answers.append(f"{question} Answer: {answer}")
-
             description_parts = []
-            if caption:
-                description_parts.append(caption)
             if detailed_caption:
                 description_parts.append(
                     "Detailed image description: " + detailed_caption
@@ -329,8 +269,6 @@ def describe_pdf_images(file_path):
                 description_parts.append(
                     "Detected objects: " + ", ".join(labels)
                 )
-            if visual_answers:
-                description_parts.extend(visual_answers)
 
             if description_parts:
                 descriptions.append(
@@ -345,12 +283,39 @@ def describe_pdf_images(file_path):
 
     return descriptions
 
-def process_document_to_chroma_db(file_name):
+def process_document_to_chroma_db(file_name, enable_vision=None):
     # Use Unstructured for text, scanned pages and OCR-enabled PDF processing.
     file_path = f"{working_dir}/{file_name}"
-    loader = UnstructuredLoader(file_path)
-    documents = loader.load()
-    documents.extend(describe_pdf_images(file_path))
+    import pymupdf
+
+    documents = []
+    pdf_document = pymupdf.open(file_path)
+    extracted_chars = 0
+    try:
+        for page_number in range(len(pdf_document)):
+            page = pdf_document.load_page(page_number)
+            page_text = page.get_text("text").strip()
+            extracted_chars += len(page_text)
+            if page_text:
+                documents.append(
+                    Document(
+                        page_content=page_text,
+                        metadata={
+                            "page_number": page_number + 1,
+                            "source": "pdf_text",
+                        },
+                    )
+                )
+    finally:
+        pdf_document.close()
+
+    if extracted_chars < 40:
+        loader = UnstructuredLoader(file_path)
+        documents = loader.load()
+    if enable_vision is None:
+        enable_vision = os.getenv("ENABLE_VISION", "false").strip().lower() in {"1", "true", "yes"}
+    if enable_vision:
+        documents.extend(describe_pdf_images(file_path))
     # Split the text into chunks for embedding
     text_splitter = RecursiveCharacterTextSplitter(chunk_size=2000, chunk_overlap=200)
     texts = text_splitter.split_documents(documents)
@@ -358,7 +323,7 @@ def process_document_to_chroma_db(file_name):
     # Store the document chunks in a Chroma vector database
     vecordb = Chroma.from_documents(
         documents=texts, 
-        embedding=embeddings,
+        embedding=get_embeddings(),
         persist_directory=f"{working_dir}/doc_vectorstore"
         )
     return 0
@@ -367,7 +332,7 @@ def answer_question(user_question, chat_history=None):
     # Load the persistent Chroma vector database
     vectordb = Chroma(
         persist_directory=f"{working_dir}/doc_vectorstore", 
-        embedding_function=embeddings
+        embedding_function=get_embeddings()
         )
     # Create a retriever for document search
     retriever = vectordb.as_retriever()

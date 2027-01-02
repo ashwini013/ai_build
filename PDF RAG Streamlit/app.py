@@ -14,6 +14,11 @@ if "chat_history" not in st.session_state:
 
 # file uploader widget
 uploaded_file = st.file_uploader("Upload a PDF file", type=["pdf"])
+enable_vision = st.checkbox(
+    "Enable image/visual analysis",
+    value=False,
+    help="Slower. Use only when the PDF contains important images or scanned pages.",
+)
 
 if uploaded_file is not None:
     is_new_document = st.session_state.get("processed_file") != uploaded_file.name
@@ -27,7 +32,11 @@ if uploaded_file is not None:
         with open(save_path, "wb") as f:
             f.write(uploaded_file.getbuffer())
 
-        process_document_to_chroma_db(uploaded_file.name)
+        with st.spinner("Extracting text and preparing the document..."):
+            process_document_to_chroma_db(
+                uploaded_file.name,
+                enable_vision=enable_vision,
+            )
         st.info("PDF processed and stored in Chroma vector database.")
 
 for message in st.session_state.chat_history:
